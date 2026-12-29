@@ -1,3 +1,4 @@
+import { MarketplaceOrderAccessStrategy } from './modules/vendor/config/marketplace-order-access.strategy';
 import { OnApplicationBootstrap } from '@nestjs/common';
 import { prepareMarketplacePayoutsTask } from './modules/finance/config/payout.tasks';
 import { CompanyPaymentService } from './modules/vendor/services/company-payment.service';
@@ -65,6 +66,9 @@ import {
     MarketplaceProductView,
     MarketplaceAvailabilitySession,
     MarketplaceCategory,
+    MarketplaceStorefrontSection,
+    MarketplaceStorefrontProviders,
+    MarketplaceDigitalHomepage,
     MarketplaceCategoryField,
     MarketplaceDigitalFile,
     MarketplaceDigitalDownloadGrant,
@@ -91,6 +95,10 @@ import { MarketplaceQuotePriceCalculationStrategy } from './modules/chat/config/
 import { MarketplaceCatalogService } from './modules/catalog/services/marketplace-catalog.service';
 import { DigitalFileSecurityService } from './modules/catalog/services/digital-file-security.service';
 import { MarketplaceDigitalDownloadService } from './modules/catalog/services/marketplace-digital-download.service';
+import { AdminStorefrontResolver, ShopStorefrontResolver } from './api/storefront.resolvers';
+import { MarketplaceStorefrontProviderService } from './modules/catalog/services/marketplace-storefront-provider.service';
+import { MarketplaceStorefrontService } from './modules/catalog/services/marketplace-storefront.service';
+import { MarketplaceDigitalHomepageService } from './modules/catalog/services/marketplace-digital-homepage.service';
 import { MarketplaceCategoryService } from './modules/catalog/services/marketplace-category.service';
 import { MarketplaceVendorCategoryRequestService } from './modules/catalog/services/marketplace-vendor-category-request.service';
 import { MarketplaceDigitalDownloadController } from './modules/catalog/controllers/marketplace-digital-download.controller';
@@ -191,6 +199,9 @@ import { MarketplacePluginOptions } from './types';
         MarketplaceProductView,
         MarketplaceFormTemplate,
         MarketplaceCategory,
+        MarketplaceStorefrontSection,
+        MarketplaceStorefrontProviders,
+        MarketplaceDigitalHomepage,
         MarketplaceCategoryField,
         MarketplaceListingCategory,
         MarketplaceListingFieldValue,
@@ -219,6 +230,9 @@ import { MarketplacePluginOptions } from './types';
         DigitalFileSecurityService,
         MarketplaceDigitalDownloadService,
         MarketplaceCategoryService,
+        MarketplaceStorefrontService,
+        MarketplaceDigitalHomepageService,
+        MarketplaceStorefrontProviderService,
         MarketplaceVendorCategoryRequestService,
         MarketplaceOrderService,
         PlatformOverviewService,
@@ -268,6 +282,7 @@ import { MarketplacePluginOptions } from './types';
             }),
             multivendorOrderProcess,
         ];
+        config.orderOptions.orderByCodeAccessStrategy = new MarketplaceOrderAccessStrategy();
         config.orderOptions.stockAllocationStrategy = new CheckoutStockAllocationStrategy();
         config.orderOptions.orderItemPriceCalculationStrategy = new MarketplaceQuotePriceCalculationStrategy();
         config.schedulerOptions.tasks = [
@@ -392,6 +407,7 @@ import { MarketplacePluginOptions } from './types';
             },
         );
         config.customFields.Order.push(
+            { name: 'marketplaceGuestSessionId', type: 'string', nullable: true, internal: true },
             {
                 name: 'affiliateCode',
                 type: 'string',
@@ -413,6 +429,10 @@ import { MarketplacePluginOptions } from './types';
                 nullable: true,
                 label: [{ languageCode: LanguageCode.en, value: 'Marketplace tracking code' }],
             },
+            { name: 'marketplaceCourierName', type: 'string', public: true, nullable: true,
+                label: [{ languageCode: LanguageCode.en, value: 'Courier name' }] },
+            { name: 'marketplaceTrackingUrl', type: 'text', public: true, nullable: true,
+                label: [{ languageCode: LanguageCode.en, value: 'Courier tracking URL' }] },
             {
                 name: 'marketplaceStatusNote',
                 type: 'text',
@@ -476,11 +496,11 @@ import { MarketplacePluginOptions } from './types';
     },
     shopApiExtensions: {
         schema: shopApiExtensions,
-        resolvers: [ShopMarketplaceResolver, VendorOnboardingShopResolver],
+        resolvers: [ShopStorefrontResolver, ShopMarketplaceResolver, VendorOnboardingShopResolver],
     },
     adminApiExtensions: {
         schema: adminApiExtensions,
-        resolvers: [AdminMarketplaceResolver, VendorOnboardingAdminResolver],
+        resolvers: [AdminStorefrontResolver, AdminMarketplaceResolver, VendorOnboardingAdminResolver],
     },
 })
 export class MarketplacePlugin implements OnApplicationBootstrap {

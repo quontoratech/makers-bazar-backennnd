@@ -24,10 +24,10 @@ export class MarketplaceEventTicketType extends VendureEntity {
     soldCount: number;
 
     @Column({ type: 'datetime', nullable: true })
-    saleStartsAt?: Date;
+    saleStartsAt?: Date | null;
 
     @Column({ type: 'datetime', nullable: true })
-    saleEndsAt?: Date;
+    saleEndsAt?: Date | null;
 
     @Column({ type: 'simple-json', nullable: true })
     rules?: Record<string, unknown>;

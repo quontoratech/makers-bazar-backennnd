@@ -79,6 +79,8 @@ export class MarketplaceWishlistService {
             where: { wishlistId: String(list.id), itemType: snapshot.itemType, referenceId: snapshot.referenceId },
         });
         if (!existing) {
+            const itemCount = await repository.count({ where: { wishlistId: String(list.id) } });
+            if (itemCount >= 5) throw new Error('Each saved list can hold up to 5 items. Remove an item before adding another.');
             await repository.save(new MarketplaceWishlistItem({ wishlistId: String(list.id), ...snapshot }));
         }
         return this.getOwnedResult(ctx, String(list.id));
@@ -190,6 +192,11 @@ export class MarketplaceWishlistService {
         }
         const product = await this.catalogService.findPublicProductById(ctx, referenceId);
         if (!product) throw new Error('This listing is no longer available');
+        const tracksInventory = ['PHYSICAL', 'PERISHABLE'].includes(product.productType);
+        const availableVariants = tracksInventory
+            ? product.variants.filter(variant => variant.stockOnHand - variant.stockAllocated > 0)
+            : product.variants;
+        if (!availableVariants.length) throw new Error('This listing is currently out of stock');
         const actualType: MarketplaceWishlistItemType = product.productType === 'SERVICE'
             ? 'SERVICE'
             : product.productType === 'WORKSHOP'
@@ -202,8 +209,8 @@ export class MarketplaceWishlistService {
             name: product.name,
             slug: product.slug,
             image: product.featuredAsset?.preview,
-            price: product.minPrice,
-            compareAtPrice: product.variants?.[0]?.compareAtPrice,
+            price: Math.min(...availableVariants.map(variant => variant.price)),
+            compareAtPrice: availableVariants[0]?.compareAtPrice,
             vendorName: product.vendorName,
             vendorSlug: product.vendorSlug,
             category: product.categoryName,

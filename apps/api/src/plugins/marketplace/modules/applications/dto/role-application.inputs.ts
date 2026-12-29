@@ -28,3 +28,23 @@ export interface ReviewRoleApplicationInput {
     >;
     reviewNote?: string;
 }
+
+export interface SubmitVendorInterestInput {
+    fullName: string;
+    phoneNumber: string;
+    whatsappNumber?: string;
+    emailAddress: string;
+    brandName: string;
+    category: string;
+    businessAddress: string;
+    city: string;
+    websiteUrl?: string;
+    instagramUrl?: string;
+    description: string;
+    productNames: string[];
+    priceRange: string;
+    estimatedProductCount: number;
+    businessType: 'HOME_BASED' | 'COMMERCIAL';
+    acceptedTerms: boolean;
+    confirmedRawPhotos: boolean;
+}

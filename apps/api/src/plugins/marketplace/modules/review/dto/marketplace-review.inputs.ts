@@ -1,7 +1,7 @@
 import { MarketplaceReviewTargetType } from '../entities/marketplace-review.entity';
 
 export interface MarketplaceReviewFilterInput {
-    targetType?: MarketplaceReviewTargetType;
+    targetType?: MarketplaceReviewTargetType | 'EVENT';
     productId?: string;
     vendorProfileId?: string;
 }

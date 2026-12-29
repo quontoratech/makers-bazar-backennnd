@@ -16,6 +16,9 @@ export interface UpdateMarketplaceOrderStatusInput {
     orderId: string;
     status: string;
     trackingCode?: string;
+    courierName?: string;
+    trackingUrl?: string;
+    trackingOnly?: boolean;
     statusNote?: string;
     lineAdjustments?: MarketplaceOrderLineAdjustmentInput[];
 }

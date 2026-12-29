@@ -3,7 +3,7 @@ import { Column, Entity, Index, OneToMany } from 'typeorm';
 
 import { MarketplaceReviewMedia } from './marketplace-review-media.entity';
 
-export type MarketplaceReviewTargetType = 'PRODUCT' | 'VENDOR' | 'SERVICE' | 'WORKSHOP' | 'DELIVERY';
+export type MarketplaceReviewTargetType = 'PRODUCT' | 'VENDOR' | 'SERVICE' | 'WORKSHOP' | 'DELIVERY' | 'WEBSITE';
 
 @Entity()
 @Index(['customerUserId', 'orderId', 'targetType', 'productId', 'vendorProfileId'])

@@ -23,7 +23,7 @@ interface VendorLocationSource {
 
 function normalize(value: unknown) {
     return typeof value === 'string'
-        ? value.trim().toLocaleLowerCase('en').replace(/\s+/g, ' ')
+        ? value.toLocaleLowerCase('en').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ')
         : '';
 }
 
@@ -47,18 +47,20 @@ export function vendorServesLocation(vendor: VendorLocationSource, location?: Ma
             if (!localArea || serviceArea.scope === 'CITY') return true;
             return serviceArea.areas.some(area => {
                 const normalizedArea = normalize(area);
-                return normalizedArea === localArea
-                    || normalizedArea.includes(localArea)
-                    || localArea.includes(normalizedArea);
+                return Boolean(normalizedArea) && (` ${localArea} `).includes(` ${normalizedArea} `);
             });
         });
     }
 
+    // Legacy coverage is Pakistan-based. Unknown coverage must not imply local delivery.
+    if (countryCode && countryCode !== 'pk') return false;
     const legacyLocations = (vendor.operatingLocations ?? []).map(normalize).filter(Boolean);
-    if (!legacyLocations.length) return countryCode === '' || countryCode === 'pk';
-    const searchParts = [localArea, city, province].filter(Boolean);
-    if (!searchParts.length) return true;
-    return legacyLocations.some(legacy => searchParts.some(part => legacy.includes(part) || part.includes(legacy)));
+    if (!province && !city && !localArea) return true;
+    if (!legacyLocations.length) return false;
+    if (legacyLocations.some(entry => ['pk', 'pakistan', 'all pakistan', 'nationwide'].includes(entry))) return true;
+    // A city selection takes precedence over its province: Lahore, Punjab is not Multan.
+    const selected = city || province || localArea;
+    return legacyLocations.some(legacy => (` ${legacy} `).includes(` ${selected} `));
 }
 
 export function vendorPrimaryLocation(vendor: VendorLocationSource) {

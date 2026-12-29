@@ -732,6 +732,8 @@ export const adminApiExtensions = gql`
         tags: [String!]
         attributes: JSON
         stylingVideoUrl: String
+        sizeGuide: JSON
+        personalization: JSON
         deliveryInformation: String
         shippingProfileId: String
         returnPolicy: String
@@ -762,6 +764,8 @@ export const adminApiExtensions = gql`
         tags: [String!]
         attributes: JSON
         stylingVideoUrl: String
+        sizeGuide: JSON
+        personalization: JSON
         deliveryInformation: String
         shippingProfileId: String
         returnPolicy: String
@@ -778,6 +782,11 @@ export const adminApiExtensions = gql`
         eventTicketTypes: JSON
         eventScheduleItems: JSON
         digitalFiles: JSON
+    }
+
+    input MarketplaceStorefrontCategoryInput {
+        categoryId: ID!
+        imageAssetId: ID
     }
 
     input CreateMarketplaceCategoryInput {
@@ -867,6 +876,9 @@ export const adminApiExtensions = gql`
         orderId: ID!
         status: String!
         trackingCode: String
+        courierName: String
+        trackingUrl: String
+        trackingOnly: Boolean
         statusNote: String
         lineAdjustments: [MarketplaceOrderLineAdjustmentInput!]
     }
@@ -1083,7 +1095,12 @@ export const adminApiExtensions = gql`
             status: String
             role: String
         ): MarketplaceRoleApplicationList!
+        marketplaceDigitalHomepage: MarketplaceDigitalHomepage!
+        marketplaceDigitalHomepageProductOptions: MarketplaceCatalogProductList!
         marketplaceProductCategories: [MarketplaceProductCategoryDefinition!]!
+        marketplaceStorefrontProviders(pageKey: String!): [MarketplaceStorefrontProvider!]!
+        marketplaceStorefrontProviderOptions(pageKey: String!): [MarketplaceStorefrontProvider!]!
+        marketplaceStorefrontCategories(pageKey: String!): [MarketplaceStorefrontCategory!]!
         marketplaceCategoryTree(includeInactive: Boolean): [MarketplaceCategory!]!
         marketplaceCategories(includeInactive: Boolean): [MarketplaceCategory!]!
         marketplaceCategoryFormSchema(categoryId: ID!): MarketplaceResolvedFormSchema!
@@ -1109,6 +1126,7 @@ export const adminApiExtensions = gql`
     }
 
     extend type Mutation {
+        initializeMarketplaceEventOrganizer: MarketplaceVendorProfile!
         initializeMarketplaceRoles: [MarketplaceRoleTemplate!]!
         reviewMarketplaceVendor(input: ReviewMarketplaceVendorInput!): MarketplaceVendorProfile!
         provisionMarketplaceVendor(input: ProvisionMarketplaceVendorInput!): MarketplaceVendorProfile!
@@ -1172,6 +1190,9 @@ export const adminApiExtensions = gql`
         changeMarketplaceTemporaryPassword(currentPassword: String!, newPassword: String!): MarketplaceActionResult!
         createMarketplaceProduct(input: CreateMarketplaceProductInput!): MarketplaceCatalogProduct!
         updateMarketplaceProduct(input: UpdateMarketplaceProductInput!): MarketplaceCatalogProduct!
+        updateMarketplaceDigitalHomepage(input: UpdateMarketplaceDigitalHomepageInput!): MarketplaceDigitalHomepage!
+        updateMarketplaceStorefrontProviders(pageKey: String!, vendorIds: [ID!]!): [MarketplaceStorefrontProvider!]!
+        updateMarketplaceStorefrontCategories(pageKey: String!, categories: [MarketplaceStorefrontCategoryInput!]!): [MarketplaceStorefrontCategory!]!
         createMarketplaceCategory(input: CreateMarketplaceCategoryInput!): MarketplaceCategory!
         createMarketplaceFormTemplate(input: CreateMarketplaceFormTemplateInput!): MarketplaceFormTemplate!
         updateMarketplaceCategory(input: UpdateMarketplaceCategoryInput!): MarketplaceCategory!

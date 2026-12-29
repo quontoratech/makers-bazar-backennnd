@@ -131,6 +131,17 @@ export class BookingService {
         if (!['SERVICE', 'WORKSHOP', 'EXPERIENCE', 'TICKET'].includes(input.bookingType)) {
             throw new Error('Choose a supported booking type');
         }
+        let attendees: Array<Record<string, string>> | undefined;
+        if (input.bookingType === 'TICKET') {
+            if (!Array.isArray(input.attendeeDetails) || input.attendeeDetails.length !== quantity) throw new Error('Add attendee details for every ticket');
+            attendees = input.attendeeDetails.map(attendee => {
+                const fullName = typeof attendee?.fullName === 'string' ? attendee.fullName.trim() : '';
+                const email = typeof attendee?.email === 'string' ? attendee.email.trim().toLowerCase() : '';
+                if (fullName.length < 2 || fullName.length > 120) throw new Error('Enter a valid attendee full name');
+                if (email && (email.length > 255 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) throw new Error('Enter a valid attendee email');
+                return { fullName, ...(email ? { email } : {}) };
+            });
+        }
         const variant = await this.connection.getRepository(ctx, ProductVariant).findOne({
             where: { id: input.productVariantId },
             relations: ['product', 'product.translations'],
@@ -214,6 +225,8 @@ export class BookingService {
         return this.connection.getRepository(ctx, MarketplaceBooking).save(new MarketplaceBooking({
             ...input,
             customerId: String(activeUserId),
+            attendeeDetails: attendees,
+            customerNote: typeof input.customerNote === 'string' ? input.customerNote.trim().slice(0, 1000) : undefined,
             customerName: customer ? `${customer.firstName} ${customer.lastName}`.trim() : undefined,
             customerEmail: customer?.emailAddress,
             vendorProfileId,
@@ -347,6 +360,7 @@ export class BookingService {
                 const booking = await repository.findOne({ where: { id } });
                 if (!booking || booking.customerId !== String(ctx.activeUserId)
                     || booking.productVariantId !== String(line.productVariant.id)
+                    || booking.quantity !== line.quantity
                     || booking.status !== 'PENDING' || booking.paymentStatus !== 'UNPAID'
                     || booking.orderId && booking.orderId !== String(order.id)) {
                     throw new Error('This booking cannot be attached to the direct purchase');
@@ -379,7 +393,7 @@ export class BookingService {
             if (!booking) throw new Error('The workshop booking attached to this order no longer exists');
             if (activeUserId && booking.customerId !== activeUserId
                 && !(companyConfirmed && ctx.userHasPermissions([Permission.SuperAdmin]))) throw new Error('This booking belongs to another customer');
-            if (booking.productVariantId !== String(item.line.productVariant.id)) throw new Error('The workshop booking price does not match the ordered item');
+            if (booking.productVariantId !== String(item.line.productVariant.id) || booking.quantity !== item.line.quantity) throw new Error('The booking quantity does not match the ordered item');
             if (item.renewal) {
                 if (booking.lastRenewalOrderId === String(item.order.id)) continue;
                 if (capacityReleaseStatuses.has(booking.status) || booking.status === 'CANCELLATION_REQUESTED' || booking.paymentStatus !== 'GRACE' || !booking.graceEndsAt || booking.graceEndsAt <= new Date()) {
@@ -406,6 +420,7 @@ export class BookingService {
             booking.orderId = String(item.order.id);
             booking.paymentStatus = 'PAID';
             booking.paidAt = new Date();
+            if (booking.bookingType === 'TICKET' && !booking.ticketReference) booking.ticketReference = `TMB-${randomBytes(12).toString('hex').toUpperCase()}`;
             if (booking.billingModel !== 'MONTHLY') booking.status = 'CONFIRMED';
             await this.connection.getRepository(ctx, MarketplaceBooking).save(booking, { reload: false });
             confirmed++;
@@ -520,12 +535,14 @@ export class BookingService {
         if (oneDayPass && (!Number.isInteger(session.oneDayPrice) || Number(session.oneDayPrice) < 100)) {
             throw new Error('This class does not offer a one-day pass');
         }
+        const bookedColumn = repository.manager.connection.driver.escape('bookedCount');
+        const activeColumn = repository.manager.connection.driver.escape('isActive');
         const result = await repository.createQueryBuilder()
             .update(MarketplaceAvailabilitySession)
-            .set({ bookedCount: () => 'bookedCount + :quantity' })
+            .set({ bookedCount: () => `${bookedColumn} + :quantity` })
             .where('id = :id', { id: session.id })
-            .andWhere('isActive = :isActive', { isActive: true })
-            .andWhere('bookedCount + :quantity <= capacity')
+            .andWhere(`${activeColumn} = :isActive`, { isActive: true })
+            .andWhere(`${bookedColumn} + :quantity <= capacity`)
             .setParameter('quantity', quantity)
             .execute();
         if (result.affected !== 1) throw new Error('This class or session is full');
@@ -553,12 +570,13 @@ export class BookingService {
         if (String(ticket.rules?.status ?? 'ACTIVE') !== 'ACTIVE') throw new Error('This ticket type is not currently available');
         const orderLimit = Number(ticket.rules?.ticketSaleLimit ?? 0);
         if (Number.isInteger(orderLimit) && orderLimit > 0 && quantity > orderLimit) throw new Error(`This ticket type allows at most ${orderLimit} ticket(s) per booking`);
+        const soldColumn = repository.manager.connection.driver.escape('soldCount');
         let query = repository.createQueryBuilder()
             .update(MarketplaceEventTicketType)
-            .set({ soldCount: () => 'soldCount + :quantity' })
+            .set({ soldCount: () => `${soldColumn} + :quantity` })
             .where('id = :id', { id: ticket.id })
             .setParameter('quantity', quantity);
-        if (ticket.rules?.overbookingAllowed !== true) query = query.andWhere('soldCount + :quantity <= quantity');
+        if (ticket.rules?.overbookingAllowed !== true) query = query.andWhere(`${soldColumn} + :quantity <= quantity`);
         const result = await query.execute();
         if (result.affected !== 1) throw new Error('There are not enough tickets remaining in this tier');
         return ticket;

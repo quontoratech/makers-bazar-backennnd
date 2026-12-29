@@ -18,6 +18,7 @@ import {
     User,
 } from '@vendure/core';
 import { In } from 'typeorm';
+import { guestCheckoutSupportsProduct } from './marketplace-order-access.strategy';
 
 import { marketplaceListingRequiresShipping } from '../../catalog/catalog-shipping-policy';
 import { MarketplaceCategory } from '../../catalog/entities/marketplace-category.entity';
@@ -52,8 +53,20 @@ export const multivendorOrderProcess: CustomOrderProcess<any> = {
             const variants = variantIds.length
                 ? await connection.getRepository(ctx, ProductVariant).find({
                     where: { id: In(variantIds) },
+                    relations: ['product'],
                 })
                 : [];
+            if (!ctx.activeUserId && order.type !== OrderType.Seller) {
+                if (!ctx.session?.id) return 'A guest checkout session is required';
+                if (variants.length !== new Set(variantIds.map(String)).size || variants.some(variant =>
+                    !guestCheckoutSupportsProduct((variant.product?.customFields as Record<string, unknown> | undefined)?.marketplaceType))) {
+                    return 'Sign in to purchase digital downloads, services, tickets or bookings';
+                }
+                // Store the opaque owner server-side. It is never exposed in either GraphQL schema.
+                const fields = { ...order.customFields, marketplaceGuestSessionId: String(ctx.session.id) };
+                order.customFields = fields;
+                await connection.getRepository(ctx, Order).update(order.id, { customFields: fields });
+            }
             const variantsById = new Map(variants.map(variant => [String(variant.id), variant]));
             for (const line of data.order.lines) {
                 const variant = variantsById.get(String(line.productVariant.id));

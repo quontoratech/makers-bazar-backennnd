@@ -1,6 +1,6 @@
 import { normalizeString } from '@vendure/common/lib/normalize-string';
 import { createHash } from 'node:crypto';
-import { DeletionResult, GlobalFlag } from '@vendure/common/lib/generated-types';
+import { DeletionResult, GlobalFlag, SortOrder } from '@vendure/common/lib/generated-types';
 import {
     Asset,
     ChannelService,
@@ -50,12 +50,14 @@ import {
 import { MarketplaceAvailabilitySession } from '../entities/marketplace-availability-session.entity';
 import { MarketplaceDigitalFile } from '../entities/marketplace-digital-file.entity';
 import { MarketplaceEventScheduleItem } from '../entities/marketplace-event-schedule-item.entity';
+import { syncEventTickets } from '../event-ticket-sync';
 import { MarketplaceEventTicketType } from '../entities/marketplace-event-ticket-type.entity';
 import { MarketplaceListingType } from '../entities/marketplace-form-template.entity';
 import { MarketplaceListingCategory } from '../entities/marketplace-listing-category.entity';
 import { MarketplaceListingFieldValue } from '../entities/marketplace-listing-field-value.entity';
 import { MarketplaceServicePackage } from '../entities/marketplace-service-package.entity';
 import { DigitalFileSecurityService } from './digital-file-security.service';
+import { normalizeProductSizeGuide, normalizeProductPersonalization, ProductSizeGuide, ProductPersonalization } from '../product-extras';
 import { MarketplaceCategoryService, MarketplaceResolvedFormSchema } from './marketplace-category.service';
 import { vendorAllowedListingTypes as resolveVendorAllowedListingTypes } from '../vendor-category-access';
 
@@ -70,6 +72,8 @@ interface StoredMarketplaceMetadata {
     tags: string[];
     attributes: Record<string, unknown>;
     stylingVideoUrl?: string;
+    sizeGuide?: ProductSizeGuide;
+    personalization?: ProductPersonalization;
     deliveryInformation?: string;
     shippingProfileId?: string;
     returnPolicy?: string;
@@ -155,6 +159,7 @@ interface SearchableCatalogProduct {
     vendorAvailability: { isOpen: boolean };
     metadata: StoredMarketplaceMetadata & Record<string, unknown>;
     variants: Array<{
+        price: number;
         stockOnHand: number;
         stockAllocated: number;
         lowStockThreshold: number;
@@ -441,15 +446,23 @@ export class MarketplaceCatalogService {
         sortInput?: string,
     ) {
         await this.marketplaceVendorEnforcementService.releaseExpiredRestrictions(ctx);
-        const products = await this.productService.findAll(ctx, { take: 100 }, [
-            'featuredAsset',
-            'assets',
-            'assets.asset',
-        ]);
+        // The public API returns the complete collection. Fetch native Vendure pages
+        // until exhausted so vendors with products beyond the first 100 are included.
+        const products: { items: Product[]; totalItems: number } = { items: [], totalItems: 0 };
+        let skip = 0;
+        do {
+            const page = await this.productService.findAll(ctx, { skip, take: 100, sort: { id: SortOrder.ASC } }, [
+                'featuredAsset', 'assets', 'assets.asset', 'optionGroups', 'optionGroups.options',
+            ]);
+            products.totalItems = page.totalItems;
+            products.items.push(...page.items);
+            skip += page.items.length;
+            if (!page.items.length) break;
+        } while (skip < products.totalItems);
         const filter = this.normalizeCatalogProductFilter(categoryCode, filterInput);
         const promotionMap = await this.promotionService.activePlacementMap(ctx, filter.categoryCode);
         const missingPromotedIds = [...promotionMap.keys()].filter(id => !products.items.some(product => String(product.id) === id));
-        const additionalPromoted = await Promise.all(missingPromotedIds.map(id => this.productService.findOne(ctx, id, ['featuredAsset', 'assets', 'assets.asset'])));
+        const additionalPromoted = await Promise.all(missingPromotedIds.map(id => this.productService.findOne(ctx, id, ['featuredAsset', 'assets', 'assets.asset', 'optionGroups', 'optionGroups.options'])));
         products.items.push(...additionalPromoted.filter((product): product is NonNullable<typeof product> => Boolean(product)));
         const terms = this.searchTerms(term);
         const eligible = products.items.filter(product => {
@@ -463,15 +476,22 @@ export class MarketplaceCatalogService {
         const visible = eligible.filter(product => {
             const id = String((product.customFields as Record<string, unknown>).vendorProfileId);
             const vendor = vendorById.get(id);
-            return vendor?.status === 'APPROVED' && !vendor.paused && vendorServesLocation(vendor, location);
+            return vendor?.status === 'APPROVED' && !vendor.paused
+                && (!filter.vendorId || id === filter.vendorId)
+                && (!filter.vendorSlug || vendor.slug === filter.vendorSlug)
+                && vendorServesLocation(vendor, location);
         });
         const mapped = await Promise.all(visible.map(product => {
             const id = String((product.customFields as Record<string, unknown>).vendorProfileId);
             return this.mapProduct(ctx, product, vendorById.get(id)!);
         }));
-        const promoted = mapped.map(product => {
-            const placement = promotionMap.get(String(product.id));
-            return placement ? { ...product, isPromoted: true, promotionPlacement: placement.placement, promotionEndsAt: placement.endsAt, promotionRank: placement.rank } : product;
+        // Physical and perishable listings disappear from public discovery as soon as
+        // their actual available inventory reaches zero, even if backorders are enabled.
+        const promoted = mapped.flatMap(product => {
+            const available = this.publiclyAvailableProduct(product);
+            if (!available) return [];
+            const placement = promotionMap.get(String(available.id));
+            return [placement ? { ...available, isPromoted: true, promotionPlacement: placement.placement, promotionEndsAt: placement.endsAt, promotionRank: placement.rank } : available];
         });
         const filtered = promoted
             .filter(product => this.matchesCatalogProductFilters(product, filter))
@@ -490,13 +510,16 @@ export class MarketplaceCatalogService {
             'featuredAsset',
             'assets',
             'assets.asset',
+            'optionGroups',
+            'optionGroups.options',
         ]);
         if (!product?.enabled) return null;
         const vendorProfileId = String((product.customFields as Record<string, unknown>)?.vendorProfileId ?? '');
         if (!vendorProfileId) return null;
         const vendor = await this.connection.getRepository(ctx, VendorProfile).findOne({ where: { id: vendorProfileId } });
         if (!vendor || vendor.status !== 'APPROVED' || vendor.paused || !vendorServesLocation(vendor, location)) return null;
-        const mapped = await this.mapProduct(ctx, product, vendor);
+        const mapped = this.publiclyAvailableProduct(await this.mapProduct(ctx, product, vendor));
+        if (!mapped) return null;
         const promotion = (await this.promotionService.activePlacementMap(ctx)).get(String(mapped.id));
         return promotion ? { ...mapped, isPromoted: true, promotionPlacement: promotion.placement, promotionEndsAt: promotion.endsAt, promotionRank: promotion.rank } : mapped;
     }
@@ -507,6 +530,8 @@ export class MarketplaceCatalogService {
             'featuredAsset',
             'assets',
             'assets.asset',
+            'optionGroups',
+            'optionGroups.options',
         ]);
         if (!product?.enabled) return null;
         const vendorProfileId = String((product.customFields as Record<string, unknown>)?.vendorProfileId ?? '');
@@ -820,6 +845,8 @@ export class MarketplaceCatalogService {
     }
 
     private validateInput(input: CreateMarketplaceProductInput) {
+        normalizeProductSizeGuide(input.sizeGuide);
+        normalizeProductPersonalization(input.personalization);
         if (input.name.trim().length < 3) throw new Error('Product name must contain at least 3 characters');
         if (input.description.trim().length < 20) throw new Error('Product description must contain at least 20 characters');
         if (!input.variants.length) throw new Error('Add at least one product variant');
@@ -1336,6 +1363,18 @@ export class MarketplaceCatalogService {
         return true;
     }
 
+    private publiclyAvailableProduct<T extends SearchableCatalogProduct>(product: T): T | null {
+        if (!['PHYSICAL', 'PERISHABLE'].includes(this.normalizeCode(product.productType) ?? '')) return product;
+        const variants = product.variants.filter(variant => variant.stockOnHand - variant.stockAllocated > 0);
+        if (!variants.length) return null;
+        return {
+            ...product,
+            variants,
+            minPrice: Math.min(...variants.map(variant => variant.price)),
+            totalStock: variants.reduce((total, variant) => total + variant.stockOnHand - variant.stockAllocated, 0),
+        };
+    }
+
     private catalogProductHasSaleableStock(product: SearchableCatalogProduct) {
         if (['DIGITAL', 'SERVICE'].includes(this.normalizeCode(product.productType) ?? '')) return true;
         return product.variants.some(variant => variant.saleableStock > 0);
@@ -1588,6 +1627,8 @@ export class MarketplaceCatalogService {
             tags: (input.tags ?? []).map(tag => tag.trim()).filter(Boolean).slice(0, 20),
             attributes: resolved.fieldValues,
             stylingVideoUrl: input.stylingVideoUrl?.trim() || undefined,
+            sizeGuide: normalizeProductSizeGuide(input.sizeGuide),
+            personalization: normalizeProductPersonalization(input.personalization),
             deliveryInformation: input.deliveryInformation?.trim() || undefined,
             shippingProfileId,
             returnPolicy: input.returnPolicy?.trim() || undefined,
@@ -1713,24 +1754,7 @@ export class MarketplaceCatalogService {
         });
         if (sessions.length) await sessionRepository.save(sessions);
 
-        const ticketRepository = this.connection.getRepository(ctx, MarketplaceEventTicketType);
-        const existingTickets = await ticketRepository.find({ where: { productId } });
-        if (existingTickets.some(ticket => ticket.soldCount > 0) && input.eventTicketTypes) {
-            throw new Error('Ticket types with sales cannot be replaced; create a new ticket tier instead');
-        }
-        await ticketRepository.delete({ productId });
-        const tickets = (input.eventTicketTypes ?? []).map((item, index) => new MarketplaceEventTicketType({
-            productId,
-            name: item.name.trim(),
-            price: item.price,
-            quantity: item.quantity,
-            soldCount: 0,
-            saleStartsAt: item.saleStartsAt ? new Date(item.saleStartsAt) : undefined,
-            saleEndsAt: item.saleEndsAt ? new Date(item.saleEndsAt) : undefined,
-            rules: { overbookingAllowed: false, ...(item.rules ?? {}) },
-            sortOrder: index,
-        }));
-        if (tickets.length) await ticketRepository.save(tickets);
+        await syncEventTickets(this.connection, ctx, productId, input.eventTicketTypes);
 
         const scheduleRepository = this.connection.getRepository(ctx, MarketplaceEventScheduleItem);
         await scheduleRepository.delete({ productId });

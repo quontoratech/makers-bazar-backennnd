@@ -10,6 +10,7 @@ import {
     InternalServerError,
     isGraphQlErrorResult,
     manualFulfillmentHandler,
+    Permission,
     RequestContext,
     RoleService,
     SellerService,
@@ -46,6 +47,21 @@ export class VendorProvisioningService {
         private configService: ConfigService,
         private marketplaceShippingService: MarketplaceShippingService,
     ) {}
+
+    async initializePlatformEvents(ctx: RequestContext) {
+        if (!ctx.userHasPermissions([Permission.SuperAdmin])) throw new Error('Super-admin access required');
+        const repo = this.connection.getRepository(ctx, VendorProfile);
+        let vendor = await repo.findOne({ where: { slug: 'the-makers-bazar-events' } });
+        if (vendor && vendor.ownerEmailAddress !== 'tmb-events@internal.makers-bazar.invalid') throw new Error('The reserved organizer identity is already in use. Review it before continuing.');
+        if (!vendor) vendor = await repo.save(new VendorProfile({
+            slug: 'the-makers-bazar-events', shopName: 'The Makers Bazar Events', ownerFirstName: 'TMB', ownerLastName: 'Events',
+            ownerEmailAddress: 'tmb-events@internal.makers-bazar.invalid', businessType: 'Platform event organizer',
+            description: 'Events and creative workshops hosted by The Makers Bazar.', categories: ['Events & tickets', 'Workshops'], operatingLocations: ['Pakistan'],
+            status: 'APPROVED', verified: true, commissionPercent: 0, reviewNote: 'Platform event organizer initialized by super admin.',
+        }));
+        if (vendor.status !== 'APPROVED' || vendor.paused || vendor.enforcementStatus !== 'ACTIVE') throw new Error('The platform organizer is unavailable; review its account status');
+        return vendor.channelId ? vendor : this.provision(ctx, { vendorProfileId: vendor.id, temporaryPassword: randomBytes(24).toString('base64url') + 'Aa1!' });
+    }
 
     async provision(ctx: RequestContext, input: ProvisionVendorInput, existingUserId?: string, fromOnboardingApproval = false): Promise<VendorProfile> {
         const repository = this.connection.getRepository(ctx, VendorProfile);

@@ -110,6 +110,13 @@ export class AdminMarketplaceResolver {
     @Mutation()
     @Transaction()
     @Allow(Permission.SuperAdmin)
+    initializeMarketplaceEventOrganizer(@Ctx() ctx: RequestContext) {
+        return this.vendorProvisioningService.initializePlatformEvents(ctx);
+    }
+
+    @Mutation()
+    @Transaction()
+    @Allow(Permission.SuperAdmin)
     confirmMarketplaceCompanyReceipt(@Ctx() ctx: RequestContext, @Args() args: { orderId: ID; amount: number; reference: string }) {
         return this.companyPaymentService.confirmReceipt(ctx, args.orderId, args.amount, args.reference);
     }

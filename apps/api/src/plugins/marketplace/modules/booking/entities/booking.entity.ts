@@ -103,6 +103,10 @@ export class MarketplaceBooking extends VendureEntity {
     @Column({ type: 'text', nullable: true })
     internalNote?: string;
 
+    @Index('IDX_booking_ticket_reference', { unique: true })
+    @Column({ type: 'varchar', nullable: true })
+    ticketReference?: string;
+
     @Column({ nullable: true })
     secureAccessReference?: string;
 }

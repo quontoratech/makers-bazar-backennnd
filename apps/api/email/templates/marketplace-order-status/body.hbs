@@ -13,6 +13,8 @@
                 Vendor note: <strong>{{ statusNote }}</strong>
             </mj-text>
         {{/if}}
+        {{#if courierName}}<mj-text color="#52635c">Courier: <strong>{{ courierName }}</strong></mj-text>{{/if}}
+        {{#if trackingUrl}}<mj-button background-color="#173d34" color="white" href="{{ trackingUrl }}">Track with courier</mj-button>{{/if}}
         {{#if trackingCode}}
             <mj-text color="#52635c">Tracking code: <strong>{{ trackingCode }}</strong></mj-text>
         {{/if}}
@@ -26,6 +28,10 @@
             </mj-text>
         {{/each}}
         <mj-text color="#52635c">Vendor: <strong>{{ vendorName }}</strong></mj-text>
+        {{#if guestCheckout}}
+            <mj-button font-family="Helvetica" background-color="#173d34" color="white" href="{{ guestOrdersUrl }}?code={{ orderCode }}">Track your order</mj-button>
+            <mj-text color="#7a8983" font-size="12px">Open this link in the browser used for guest checkout.</mj-text>
+        {{else}}
         {{#if downloadReady}}
             <mj-text color="#263730" font-size="16px" font-weight="bold">
                 Your ebook is ready to download securely.
@@ -37,6 +43,7 @@
             <mj-button font-family="Helvetica" background-color="#173d34" color="white" href="{{ ordersUrl }}">
                 Track your order
             </mj-button>
+        {{/if}}
         {{/if}}
         <mj-text color="#7a8983" font-size="12px">
             Seller order reference: {{ sellerOrderCode }}

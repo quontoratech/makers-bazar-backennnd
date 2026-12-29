@@ -22,6 +22,9 @@ export class MarketplaceOrderStatusEvent extends VendureEvent {
         public statusNote: string | undefined,
         public products: MarketplaceOrderStatusProduct[],
         public downloadReady: boolean,
+        public guestCheckout = false,
+        public courierName?: string,
+        public trackingUrl?: string,
     ) {
         super();
     }

@@ -8,6 +8,9 @@
             <strong>{{ status }}</strong>.
         </mj-text>
         <mj-text color="#52635c">Application reference: <strong>{{ reference }}</strong></mj-text>
+        {{#if responseWindow}}
+            <mj-text color="#52635c">You will receive a response regarding your registration within 7 working days.</mj-text>
+        {{/if}}
         {{#if reviewNote}}
             <mj-text color="#52635c">Review note: {{ reviewNote }}</mj-text>
         {{/if}}

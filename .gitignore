@@ -17,6 +17,7 @@ coverage
 /package-lock.json.*.bak
 
 # Runtime data and private customer/vendor files
+private-digital-assets
 apps/api/assets
 apps/api/data
 apps/api/private

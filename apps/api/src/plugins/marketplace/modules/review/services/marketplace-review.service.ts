@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { OrderType } from '@vendure/common/lib/generated-types';
 import {
     AssetService,
+    Customer,
+    Product,
     ForbiddenError,
     isGraphQlErrorResult,
     Order,
@@ -48,6 +50,7 @@ const REVIEW_TARGET_TYPES = new Set<MarketplaceReviewTargetType>([
     'VENDOR',
     'SERVICE',
     'WORKSHOP',
+    'WEBSITE',
 ]);
 
 const PRODUCT_REVIEW_TYPES = new Set<MarketplaceReviewTargetType>(['PRODUCT', 'SERVICE', 'WORKSHOP']);
@@ -136,7 +139,7 @@ export class MarketplaceReviewService {
             title,
             body,
             status: 'PUBLISHED',
-            verified: true,
+            verified: target.targetType !== 'WEBSITE',
         });
         review = await repository.save(review);
         const media = await this.attachMedia(ctx, review, input.mediaIds ?? []);
@@ -207,11 +210,18 @@ export class MarketplaceReviewService {
         const { skip, take } = normalizeListOptions(options);
         const query = this.connection.getRepository(ctx, MarketplaceReview).createQueryBuilder('review')
             .where('review.status = :status', { status: 'PUBLISHED' });
-        if (filter?.targetType) query.andWhere('review.targetType = :targetType', { targetType: filter.targetType });
+        if (filter?.targetType === 'EVENT') {
+            query.innerJoin(Product, 'eventProduct', 'CAST(eventProduct.id AS VARCHAR) = review.productId')
+                .andWhere('eventProduct.customFields.marketplaceType IN (:...eventTypes)', { eventTypes: ['EVENT', 'TICKET'] })
+                .andWhere('review.targetType = :targetType', { targetType: 'PRODUCT' });
+        } else if (filter?.targetType) {
+            query.andWhere('review.targetType = :targetType', { targetType: filter.targetType });
+        }
         if (filter?.productId) query.andWhere('review.productId = :productId', { productId: String(filter.productId) });
         if (filter?.vendorProfileId) query.andWhere('review.vendorProfileId = :vendorProfileId', { vendorProfileId: String(filter.vendorProfileId) });
         const [reviews, totalItems] = await query
             .orderBy('review.updatedAt', 'DESC')
+            .addOrderBy('review.id', 'DESC')
             .skip(skip)
             .take(take)
             .getManyAndCount();
@@ -288,6 +298,18 @@ export class MarketplaceReviewService {
     ): Promise<VerifiedReviewTarget> {
         const customerUserId = this.requireCustomerUser(ctx);
         const targetType = this.cleanTargetType(input.targetType);
+        if (targetType === 'WEBSITE') {
+            const customer = await this.connection.getRepository(ctx, Customer).findOne({
+                where: { user: { id: ctx.activeUserId! } }, relations: ['user'],
+            });
+            if (!customer?.user?.verified) throw new Error('Sign in with a verified customer account to review the website');
+            if (input.productId || input.variantId || input.vendorProfileId) throw new Error('Website reviews cannot reference a product or vendor');
+            return {
+                customerUserId, customerId: String(customer.id),
+                customerName: `${customer.firstName} ${customer.lastName}`.trim() || 'Customer',
+                orderId: 'WEBSITE', orderCode: '', targetType,
+            };
+        }
         const order = await this.reviewableOrder(ctx, String(input.orderId), customerUserId);
         if (!order?.customer) {
             throw new Error('Only verified marketplace purchases can be reviewed');

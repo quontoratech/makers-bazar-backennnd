@@ -1,5 +1,5 @@
 import { Args, Mutation, Query, Resolver } from '@nestjs/graphql';
-import { ActiveOrderService, Allow, Ctx, ID, Permission, RequestContext, Transaction } from '@vendure/core';
+import { ActiveOrderService, Allow, Ctx, ForbiddenError, ID, Permission, RequestContext, Transaction } from '@vendure/core';
 
 import { AffiliateService } from '../modules/affiliate/services/affiliate.service';
 import { RoleApplicationService } from '../modules/applications/services/role-application.service';
@@ -157,6 +157,12 @@ export class ShopMarketplaceResolver {
     @Allow(Permission.Public)
     marketplaceCatalogProduct(@Ctx() ctx: RequestContext, @Args() args: { slug: string; location?: any }) {
         return this.marketplaceCatalogService.findPublicProductBySlug(ctx, args.slug, args.location);
+    }
+
+    @Query()
+    @Allow(Permission.Public)
+    marketplaceTrackOrder(@Ctx() ctx: RequestContext, @Args() args: { code: string }) {
+        return this.marketplaceOrderService.trackPublicOrder(ctx, args.code);
     }
 
     @Query()
@@ -392,6 +398,16 @@ export class ShopMarketplaceResolver {
     @Mutation()
     @Transaction()
     @Allow(Permission.Public)
+    submitMarketplaceVendorInterest(
+        @Ctx() ctx: RequestContext,
+        @Args() args: { input: any; productImages: Array<Promise<any>> },
+    ) {
+        return this.roleApplicationService.submitVendorInterest(ctx, args.input, args.productImages);
+    }
+
+    @Mutation()
+    @Transaction()
+    @Allow(Permission.Public)
     reserveMarketplaceCartItem(@Ctx() ctx: RequestContext, @Args() args: { input: any }) {
         return this.marketplaceCartReservationService.reserve(ctx, args.input);
     }
@@ -418,11 +434,12 @@ export class ShopMarketplaceResolver {
 
     @Mutation()
     @Transaction()
-    @Allow(Permission.Authenticated)
+    @Allow(Permission.Owner)
     async prepareMarketplaceCartCheckout(
         @Ctx() ctx: RequestContext,
         @Args() args: { cartToken: string; items: any[] },
     ) {
+        if (!ctx.authorizedAsOwnerOnly) throw new ForbiddenError();
         const order = await this.activeOrderService.getActiveOrder(ctx, undefined, true);
         return this.marketplaceCartReservationService.prepareCheckout(
             ctx,

@@ -1,3 +1,5 @@
+import { validateProductPersonalization } from '../../catalog/product-extras';
+import { VendorProfile } from '../../vendor/entities/vendor-profile.entity';
 import { Injectable } from '@nestjs/common';
 import { GlobalFlag } from '@vendure/common/lib/generated-types';
 import { ID } from '@vendure/common/lib/shared-types';
@@ -168,14 +170,37 @@ export class MarketplaceCartReservationService {
     async prepareCheckout(
         ctx: RequestContext,
         cartToken: string,
-        rawItems: Array<{ variantId: string; quantity: number }>,
+        rawItems: Array<{ variantId: string; quantity: number; personalization?: string }>,
         orderId: ID,
     ) {
-        await this.consume(ctx, cartToken, rawItems);
+        if (!rawItems.length || rawItems.length > 50) throw new Error('The cart must contain between 1 and 50 items');
+        const grouped = new Map<string, { variantId: string; quantity: number }>();
+        const notes = new Map<string, { vendorId: string; vendorName: string; vendorSlug: string; note: string }>();
+        for (const item of rawItems) {
+            const variantId = String(item.variantId); const quantity = this.validateQuantity(item.quantity);
+            const variant = await this.productVariantService.findOne(ctx, variantId, ['product']);
+            if (!variant || !variant.enabled || !variant.product?.enabled) throw new Error('This product is no longer available');
+            const fields = variant.product.customFields as Record<string, unknown>;
+            let metadata: Record<string, unknown> = {};
+            try { metadata = JSON.parse(String(fields.marketplaceMetadata ?? '{}')); } catch { /* Existing products may have no optional metadata. */ }
+            const answer = validateProductPersonalization(metadata.personalization, item.personalization);
+            const current = grouped.get(variantId); grouped.set(variantId, { variantId, quantity: this.validateQuantity((current?.quantity ?? 0) + quantity) });
+            if (answer) {
+                const vendorId = String(fields.vendorProfileId ?? '');
+                const vendor = await this.connection.getRepository(ctx, VendorProfile).findOne({ where: { id: vendorId } });
+                if (!vendor) throw new Error('The product maker is unavailable');
+                const label = (metadata.personalization as { label?: string } | undefined)?.label ?? 'Personalization';
+                const entry = `${variant.product.name} — ${variant.name} (SKU ${variant.sku}, Qty ${quantity}): ${label}: ${answer}`;
+                const existing = notes.get(vendorId);
+                notes.set(vendorId, { vendorId, vendorName: vendor.shopName, vendorSlug: vendor.slug, note: [existing?.note, entry].filter(Boolean).join('\n') });
+            }
+        }
+        const reservationItems = [...grouped.values()];
+        await this.consume(ctx, cartToken, reservationItems);
         const result = await this.orderService.addItemsToOrder(
             ctx,
             orderId,
-            rawItems.map(item => ({
+            reservationItems.map(item => ({
                 productVariantId: item.variantId,
                 quantity: item.quantity,
             })),
@@ -188,6 +213,7 @@ export class MarketplaceCartReservationService {
         });
         await this.stockMovementService.createAllocationsForOrder(ctx, order);
         return {
+            personalizationNotes: [...notes.values()],
             orderId: String(order.id),
             code: order.code,
             state: order.state,

@@ -121,7 +121,12 @@
 
         <mj-section background-color="#ffffff" padding="0 28px 34px">
             <mj-column>
+                {{#if guestCheckout}}
+                <mj-button href="{{ guestOrdersUrl }}?code={{ order.code }}" align="left" padding="0">View this order</mj-button>
+                <mj-text color="#7a8983" font-size="12px" padding="14px 0 0">Open this link in the browser used for guest checkout.</mj-text>
+                {{else}}
                 <mj-button href="{{ ordersUrl }}" align="left" padding="0">View my orders</mj-button>
+                {{/if}}
                 <mj-text color="#7a8983" font-size="12px" padding="14px 0 0">Keep order reference <strong>{{ order.code }}</strong> for support and order tracking.</mj-text>
             </mj-column>
         </mj-section>

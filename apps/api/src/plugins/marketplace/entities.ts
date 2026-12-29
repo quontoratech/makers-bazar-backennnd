@@ -45,6 +45,7 @@ export { MarketplaceRewardRedemption } from './modules/review/entities/marketpla
 export { MarketplaceProductView } from './modules/overview/entities/marketplace-product-view.entity';
 export { MarketplaceAvailabilitySession } from './modules/catalog/entities/marketplace-availability-session.entity';
 export { MarketplaceCategoryField } from './modules/catalog/entities/marketplace-category-field.entity';
+export { MarketplaceStorefrontSection } from './modules/catalog/entities/marketplace-storefront-section.entity';
 export { MarketplaceCategory } from './modules/catalog/entities/marketplace-category.entity';
 export { MarketplaceDigitalFile } from './modules/catalog/entities/marketplace-digital-file.entity';
 export { MarketplaceDigitalDownloadGrant } from './modules/catalog/entities/marketplace-digital-download-grant.entity';
@@ -56,3 +57,7 @@ export { MarketplaceListingFieldValue } from './modules/catalog/entities/marketp
 export { MarketplaceServicePackage } from './modules/catalog/entities/marketplace-service-package.entity';
 export { MarketplaceVendorCategoryRequest } from './modules/catalog/entities/marketplace-vendor-category-request.entity';
 export { MarketplaceVendorCategoryRequestDocument } from './modules/catalog/entities/marketplace-vendor-category-request-document.entity';
+
+export { MarketplaceStorefrontProviders } from './modules/catalog/entities/marketplace-storefront-providers.entity';
+
+export { MarketplaceDigitalHomepage } from './modules/catalog/entities/marketplace-digital-homepage.entity';

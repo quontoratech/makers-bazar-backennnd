@@ -1,6 +1,83 @@
 import gql from 'graphql-tag';
 
 export const commonMarketplaceSchema = gql`
+    type MarketplaceCheckoutPaymentOption { code: String! name: String! description: String! }
+
+    type MarketplacePublicOrderShipment {
+        trackingCode: String
+        courierName: String
+        trackingUrl: String
+        vendorName: String!
+        fulfillmentType: String!
+        status: String!
+        statusLabel: String!
+        statusMessage: String!
+        updatedAt: DateTime!
+    }
+    type MarketplacePublicOrderTracking {
+        code: String!
+        placedAt: DateTime
+        status: String!
+        statusLabel: String!
+        statusMessage: String!
+        paymentStatus: String!
+        paymentLabel: String!
+        updatedAt: DateTime!
+        shipments: [MarketplacePublicOrderShipment!]!
+    }
+
+    type MarketplaceDigitalHomepage {
+        configured: Boolean!
+        trendingProductIds: [ID!]!
+        recentProductIds: [ID!]!
+        trendingEnabled: Boolean!
+        recentEnabled: Boolean!
+        bannerEnabled: Boolean!
+        recentMode: String!
+        bannerTitle: String!
+        bannerDescription: String!
+        bannerButtonLabel: String!
+    }
+
+    input UpdateMarketplaceDigitalHomepageInput {
+        trendingProductIds: [ID!]!
+        recentProductIds: [ID!]!
+        trendingEnabled: Boolean!
+        recentEnabled: Boolean!
+        bannerEnabled: Boolean!
+        recentMode: String!
+        bannerTitle: String!
+        bannerDescription: String!
+        bannerButtonLabel: String!
+    }
+
+    type MarketplaceStorefrontProvider {
+        vendorId: ID!
+        slug: String!
+        shopName: String!
+        subtitle: String!
+        icon: String!
+        imageUrl: String
+        logoUrl: String
+        ratingAverage: Float!
+        ratingCount: Int!
+        isActive: Boolean!
+        sortOrder: Int!
+    }
+
+    type MarketplaceStorefrontCategory {
+        icon: String
+        categoryId: ID!
+        code: String!
+        name: String!
+        description: String!
+        breadcrumb: [String!]!
+        imageAssetId: ID
+        imageUrl: String
+        isActive: Boolean!
+        sortOrder: Int!
+    }
+
     input MarketplaceListOptions {
         skip: Int
         take: Int
@@ -495,6 +572,7 @@ export const commonMarketplaceSchema = gql`
         attendeeDetails: JSON
         customerNote: String
         internalNote: String
+        ticketReference: String
         secureAccessReference: String
     }
 
@@ -1452,6 +1530,8 @@ export const commonMarketplaceSchema = gql`
         totalQuantity: Int!
         shippingAddress: JSON
         trackingCode: String
+        courierName: String
+        trackingUrl: String
         customerNote: String
         customerNotes: [MarketplaceOrderCustomerNote!]!
         statusNote: String

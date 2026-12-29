@@ -1,8 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import {
+    Administrator,
     AdministratorService,
+    AssetService,
     assertFound,
     ChannelService,
+    Customer,
     CustomerService,
     EventBus,
     ID,
@@ -15,12 +18,14 @@ import {
     UserService,
 } from '@vendure/core';
 import { randomBytes } from 'node:crypto';
+import { Readable } from 'node:stream';
 import { In } from 'typeorm';
 
 import {
     affiliatePermission,
     financePermission,
     promotionPermission,
+    vendorPermission,
 } from '../../../permissions';
 import { MarketplaceList, MarketplaceListOptions, normalizeListOptions } from '../../../shared/pagination';
 import { VendorProvisioningService } from '../../vendor/services/vendor-provisioning.service';
@@ -28,7 +33,7 @@ import { VendorService } from '../../vendor/services/vendor.service';
 import { VendorOnboardingService } from '../../onboarding/services/vendor-onboarding.service';
 import { VendorProfile } from '../../vendor/entities/vendor-profile.entity';
 import { assertVendorApplicationEmailAllowed, blockedVendorApplication, normalizeVendorApplicationEmail } from '../vendor-email-block';
-import { ReviewRoleApplicationInput, SubmitRoleApplicationInput } from '../dto/role-application.inputs';
+import { ReviewRoleApplicationInput, SubmitRoleApplicationInput, SubmitVendorInterestInput } from '../dto/role-application.inputs';
 import {
     MarketplaceApplicationRole,
     MarketplaceApplicationStatus,
@@ -51,6 +56,7 @@ const activeApplicationStatuses: MarketplaceApplicationStatus[] = [
 export class RoleApplicationService {
     constructor(
         private connection: TransactionalConnection,
+        private assetService: AssetService,
         private vendorService: VendorService,
         private vendorProvisioningService: VendorProvisioningService,
         private administratorService: AdministratorService,
@@ -102,6 +108,119 @@ export class RoleApplicationService {
             ),
         );
         return application;
+    }
+
+    async submitVendorInterest(
+        ctx: RequestContext,
+        input: SubmitVendorInterestInput,
+        productImages: Array<Promise<{ filename: string; mimetype: string; createReadStream: () => NodeJS.ReadableStream }>>,
+    ): Promise<RoleApplication> {
+        const required = (value: unknown, label: string, max: number) => {
+            if (typeof value !== 'string' || !value.trim() || value.trim().length > max) {
+                throw new Error(`${label} is required and must be under ${max} characters`);
+            }
+            return value.trim();
+        };
+        const optional = (value: unknown, label: string, max: number) => {
+            if (value == null || value === '') return undefined;
+            if (typeof value !== 'string' || value.trim().length > max) throw new Error(`Invalid ${label}`);
+            return value.trim() || undefined;
+        };
+        const fullName = required(input.fullName, 'Business owner full name', 160);
+        const parts = fullName.split(/\s+/);
+        const firstName = parts.shift()!;
+        const lastName = parts.join(' ');
+        const emailAddress = required(input.emailAddress, 'Email address', 255).toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailAddress)) throw new Error('Enter a valid email address');
+        const phoneNumber = required(input.phoneNumber, 'Contact number', 40);
+        const whatsappNumber = optional(input.whatsappNumber, 'WhatsApp number', 40);
+        const brandName = required(input.brandName, 'Brand name', 160);
+        const category = required(input.category, 'Business category', 80);
+        if (!['Artisan', 'Food', 'Organic', 'Digital', 'Services', 'Events', 'Workshops', 'Collab'].includes(category)) {
+            throw new Error('Choose a valid business category');
+        }
+        const businessAddress = required(input.businessAddress, 'Business address', 500);
+        const city = required(input.city, 'City of operations', 120);
+        const description = required(input.description, 'Business description', 4000);
+        const websiteUrl = optional(input.websiteUrl, 'business website', 500);
+        const instagramUrl = optional(input.instagramUrl, 'Instagram page link', 500);
+        for (const [label, value] of [['Business website', websiteUrl], ['Instagram page', instagramUrl]]) {
+            if (value && !/^https?:\/\//i.test(value)) throw new Error(`${label} must start with https://`);
+        }
+        const productNames = Array.isArray(input.productNames) ? input.productNames.map(name => required(name, 'Product name', 120)) : [];
+        if (!productNames.length || productNames.length > 20) throw new Error('List 1 to 20 product names');
+        const priceRange = required(input.priceRange, 'Product price range', 120);
+        const estimatedProductCount = Number(input.estimatedProductCount);
+        if (!Number.isInteger(estimatedProductCount) || estimatedProductCount < 1 || estimatedProductCount > 100000) {
+            throw new Error('Enter a valid estimated number of products');
+        }
+        if (!['HOME_BASED', 'COMMERCIAL'].includes(input.businessType)) throw new Error('Choose Homebased or Commercial');
+        if (input.acceptedTerms !== true) throw new Error('Accept the marketplace terms and conditions');
+        if (input.confirmedRawPhotos !== true) throw new Error('Confirm the uploaded photos show your real products and are not AI generated');
+        if (!Array.isArray(productImages) || !productImages.length || productImages.length > 5) {
+            throw new Error('Upload 1 to 5 actual product photos');
+        }
+
+        const repository = this.connection.getRepository(ctx, RoleApplication);
+        await assertVendorApplicationEmailAllowed(repository, emailAddress);
+        const existing = await repository.findOne({ where: { role: 'VENDOR', emailAddress }, order: { createdAt: 'DESC' } });
+        if (existing && existing.status !== 'REJECTED') {
+            throw new Error('A vendor application already exists for this email address. Track it using your application ID.');
+        }
+        const files = await Promise.all(productImages);
+        if (files.some(file => !['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype))) {
+            throw new Error('Product photos must be JPG, PNG, or WebP files');
+        }
+        for (const file of files) {
+            let bytes = 0;
+            const stream = file.createReadStream() as Readable;
+            for await (const chunk of stream) {
+                bytes += Buffer.byteLength(chunk);
+                if (bytes > 5 * 1024 * 1024) {
+                    stream.destroy();
+                    throw new Error('Each product photo must be under 5 MB');
+                }
+            }
+        }
+        const images: Array<{ id: string; name: string; preview: string }> = [];
+        for (const file of files) {
+            const asset = await this.assetService.create(ctx, { file: Promise.resolve(file), tags: ['vendor-interest-product-photo'] } as any);
+            if (isGraphQlErrorResult(asset)) throw new Error(asset.message);
+            images.push({ id: String(asset.id), name: asset.name, preview: asset.preview });
+        }
+        const vendor = existing?.vendorProfileId
+            ? await this.connection.getRepository(ctx, VendorProfile).findOneBy({ id: existing.vendorProfileId })
+            : null;
+        const vendorInput = {
+            shopName: brandName, ownerFirstName: firstName, ownerLastName: lastName,
+            ownerEmailAddress: emailAddress, phoneNumber, businessType: input.businessType,
+            description, categories: [category], operatingLocations: [city],
+        };
+        const savedVendor = vendor
+            ? await this.connection.getRepository(ctx, VendorProfile).save(Object.assign(vendor, vendorInput, { status: 'PENDING', verified: false, reviewNote: '' }))
+            : await this.vendorService.register(ctx, { ...vendorInput, slug: `${brandName}-${randomBytes(5).toString('hex')}` });
+        const profileData = {
+            applicationKind: 'SHORT_VENDOR', fullName, whatsappNumber, businessAddress, city,
+            instagramUrl, productNames, priceRange, estimatedProductCount,
+            businessType: input.businessType, productImages: images, acceptedTerms: true, confirmedRawPhotos: true,
+        };
+        const application = existing ?? new RoleApplication({
+            reference: await this.createReference(ctx), role: 'VENDOR', history: [],
+        });
+        Object.assign(application, {
+            displayName: brandName, firstName, lastName, emailAddress, phoneNumber,
+            businessType: input.businessType, websiteUrl, description,
+            categories: [category], operatingLocations: [city], profileData,
+            vendorProfileId: String(savedVendor.id), status: 'PENDING',
+            reviewNote: null, reviewedAt: null, reviewedByUserId: null,
+            mustChangePassword: false,
+        });
+        this.appendHistory(application, 'PENDING', existing ? 'Revised application submitted' : 'Application submitted');
+        const saved = await repository.save(application);
+        await this.eventBus.publish(new RoleApplicationStatusEvent(
+            ctx, saved.emailAddress, saved.firstName, saved.displayName, saved.reference, 'VENDOR', 'PENDING',
+        ));
+        return saved;
     }
 
     async track(ctx: RequestContext, referenceInput: string, emailAddressInput: string) {
@@ -308,6 +427,20 @@ export class RoleApplicationService {
         if (application.provisionedUserId) {
             throw new Error('An account has already been created for this application');
         }
+        let existingUserId = await this.onboarding.ownerForApplication(ctx, application);
+        if (application.role === 'VENDOR' && application.profileData?.applicationKind === 'SHORT_VENDOR') {
+            const existingAdministrator = await this.connection.getRepository(ctx, Administrator).findOneBy({
+                emailAddress: application.emailAddress,
+            });
+            if (existingAdministrator) throw new Error('This email already belongs to a marketplace administrator');
+            const customer = await this.connection.getRepository(ctx, Customer).findOne({
+                where: { emailAddress: application.emailAddress }, relations: ['user'],
+            });
+            if (customer && !customer.user?.verified) {
+                throw new Error('The applicant must verify their existing customer account before approval');
+            }
+            existingUserId = customer?.user ? String(customer.user.id) : undefined;
+        }
         if (application.role === 'VENDOR') {
             const claimed = await this.connection.getRepository(ctx, RoleApplication)
                 .createQueryBuilder()
@@ -320,7 +453,6 @@ export class RoleApplicationService {
         }
 
         const temporaryPassword = this.createTemporaryPassword();
-        const existingUserId = await this.onboarding.ownerForApplication(ctx, application);
         let provisionedUserId: string;
         if (application.role === 'VENDOR') {
             if (!application.vendorProfileId) {
@@ -388,6 +520,17 @@ export class RoleApplicationService {
                 identifier: application.emailAddress,
                 mustChangePassword: application.mustChangePassword,
                 dashboardPath: `/dashboard/${application.role.toLowerCase()}`,
+            };
+        }
+        // Directly provisioned vendors have an owner account but no role application.
+        // Identify them only within their own vendor channel and with vendor access.
+        if (ctx.userHasPermissions([vendorPermission.Read])) {
+            const vendor = await this.connection.getRepository(ctx, VendorProfile).findOne({
+                where: { ownerUserId: String(ctx.activeUserId), channelId: String(ctx.channelId), status: 'APPROVED' },
+            });
+            if (vendor) return {
+                role: 'vendor', displayName: vendor.shopName, identifier: vendor.ownerEmailAddress,
+                mustChangePassword: false, dashboardPath: '/dashboard/vendor',
             };
         }
         const identifier = ctx.session?.user?.identifier ?? '';

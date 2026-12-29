@@ -10,10 +10,24 @@ import { MarketplaceRewardRedemption } from '../plugins/marketplace/modules/revi
 import { MarketplaceCouponRedemption } from '../plugins/marketplace/modules/promotion/entities/marketplace-coupon-redemption.entity';
 import { BookingService } from '../plugins/marketplace/modules/booking/services/booking.service';
 import { MarketplaceCommissionRuleService } from '../plugins/marketplace/modules/finance/services/commission-rule.service';
+import { ShopStorefrontResolver } from '../plugins/marketplace/api/storefront.resolvers';
 import { CONNECTED_PAYMENT_METHOD_CODE } from '../plugins/marketplace/constants';
 import { marketplaceOrderPaymentIsSettled } from '../plugins/marketplace/modules/finance/order-earnings-policy';
 
 async function main() {
+    let advertised: any[] = [
+        { code: 'marketplace-connected-payment', enabled: true, handler: { code: 'marketplace-connected-payment-handler' }, privateCredentials: 'NEVER_PUBLIC' },
+        { code: 'unsupported-card-method', enabled: true, handler: { code: 'card-handler' } },
+        { code: 'marketplace-connected-payment', enabled: false, handler: { code: 'marketplace-connected-payment-handler' } },
+    ];
+    const context = { channelId: 'channel-1' } as RequestContext;
+    const resolver = new ShopStorefrontResolver({} as any, {} as any, {} as any, { findAll: async (received: RequestContext) => { assert.equal(received, context); return { items: advertised }; } } as any);
+    const visible = await resolver.marketplaceCheckoutPaymentOptions(context);
+    assert.equal(visible.length, 1);
+    assert.deepEqual(Object.keys(visible[0]!).sort(), ['code', 'description', 'name']);
+    assert.ok(!JSON.stringify(visible).includes('NEVER_PUBLIC'));
+    advertised = advertised.map(item => ({ ...item, enabled: false }));
+    assert.deepEqual(await resolver.marketplaceCheckoutPaymentOptions(context), []);
     PrimaryGeneratedColumn()(VendureEntity.prototype, 'id');
     type PaymentFixture = Payment & { orderId: number };
     const paymentSchema = new EntitySchema<PaymentFixture>({ name: 'Payment', target: Payment, columns: {

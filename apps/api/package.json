@@ -3,12 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "APP_ENV=dev ts-node -r dotenv/config ./src/index.ts",
+    "dev": "APP_ENV=dev ts-node -r dotenv/config ./src/dev.ts",
+    "dev:api": "APP_ENV=dev ts-node -r dotenv/config ./src/index.ts",
     "dev:worker": "APP_ENV=dev ts-node -r dotenv/config ./src/worker.ts",
     "build": "tsc -p tsconfig.json",
     "start": "node ./dist/index.js",
     "start:all": "node ./dist/production.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "verify:discovery-location": "ts-node ./src/scripts/verify-discovery-location.ts",
     "verify:catalog": "ts-node -r dotenv/config ./src/scripts/verify-dynamic-catalog.ts",
     "verify:catalog-migrations": "ts-node -r dotenv/config ./src/scripts/verify-catalog-migrations.ts",
     "verify:catalog-capacity": "ts-node -r dotenv/config ./src/scripts/verify-catalog-capacity.ts",
@@ -26,7 +28,15 @@
     "verify:coupons:api": "ts-node -r dotenv/config ./src/scripts/verify-coupons-api.ts",
     "verify:promotions": "ts-node -r dotenv/config ./src/scripts/verify-promotions.ts",
     "verify:promotions:api": "ts-node -r dotenv/config ./src/scripts/verify-promotions-api.ts",
-    "verify:promotion-payments": "ts-node -r dotenv/config ./src/scripts/verify-promotion-payments.ts"
+    "verify:promotion-payments": "ts-node -r dotenv/config ./src/scripts/verify-promotion-payments.ts",
+    "verify:community-reviews": "ts-node -r dotenv/config ./src/scripts/verify-community-reviews.ts",
+    "verify:storefront-categories": "ts-node -r dotenv/config ./src/scripts/verify-storefront-categories.ts",
+    "verify:storefront-providers": "ts-node -r dotenv/config ./src/scripts/verify-storefront-providers.ts",
+    "verify:digital-homepage": "ts-node -r dotenv/config ./src/scripts/verify-digital-homepage.ts",
+    "verify:guest-checkout": "ts-node -r dotenv/config ./src/scripts/verify-guest-checkout.ts",
+    "verify:order-tracking": "ts-node -r dotenv/config ./src/scripts/verify-order-tracking.ts",
+    "verify:product-extras": "ts-node -r dotenv/config ./src/scripts/verify-product-extras.ts",
+    "verify:vendor-shop": "ts-node -r dotenv/config ./src/scripts/verify-vendor-shop.ts"
   },
   "dependencies": {
     "@marketplace/contracts": "file:../../packages/contracts",

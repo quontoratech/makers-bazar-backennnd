@@ -101,7 +101,8 @@ async function main() {
         const price = await prices.calculateUnitPrice(bookingContext, variant as unknown as ProductVariant, { marketplaceRenewalBookingId: String(booking.id) }, {} as Order);
         assert.equal(price.price, 200000, 'Final order calculation must charge the same quoted fee');
         const oldEnd = renewed.endsAt.getTime();
-        const renewalOrder = { id: 'renewal-order', lines: [{ productVariant: { id: 'variant' }, customFields: { marketplaceRenewalBookingId: String(booking.id) } }] } as unknown as Order;
+        const renewalOrder = { id: 'renewal-order', lines: [{ quantity: 1, productVariant: { id: 'variant' }, customFields: { marketplaceRenewalBookingId: String(booking.id) } }] } as unknown as Order;
+        await assert.rejects(service.confirmForSellerOrders(bookingContext, [{ ...renewalOrder, lines: [{ ...renewalOrder.lines[0]!, quantity: 2 }] } as Order]), /quantity/, 'A payment must cover exactly the reserved number of places');
         await service.confirmForSellerOrders(bookingContext, [renewalOrder]);
         await service.confirmForSellerOrders(bookingContext, [renewalOrder]);
         renewed = await bookings.findOneByOrFail({ id: booking.id });

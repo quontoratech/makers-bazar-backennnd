@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { normalizeString } from '@vendure/common/lib/normalize-string';
-import { assertFound, ID, Product, RequestContext, TransactionalConnection } from '@vendure/core';
+import { assertFound, ID, Permission, Product, RequestContext, TransactionalConnection } from '@vendure/core';
 import { randomUUID } from 'node:crypto';
 
 import { MarketplaceList, MarketplaceListOptions, normalizeListOptions } from '../../../shared/pagination';
@@ -177,6 +177,7 @@ export class VendorService {
         const ownerEmailAddress = normalizeVendorApplicationEmail(input.ownerEmailAddress);
         await assertVendorApplicationEmailAllowed(this.connection.getRepository(ctx, RoleApplication), ownerEmailAddress);
         const slug = normalizeString(input.slug || input.shopName, '-');
+        if ((slug === 'the-makers-bazar-events' || ownerEmailAddress === 'tmb-events@internal.makers-bazar.invalid') && !ctx.userHasPermissions([Permission.SuperAdmin])) throw new Error('This organizer identity is reserved for the marketplace');
         const duplicate = await repository.createQueryBuilder('vendor')
             .where('vendor.slug = :slug', { slug })
             .orWhere('LOWER(TRIM(vendor.ownerEmailAddress)) = :ownerEmailAddress', { ownerEmailAddress })

@@ -1,3 +1,4 @@
+import { normalizeShipmentTracking, readShipmentTracking } from '../shipment-tracking';
 import { Injectable } from '@nestjs/common';
 import { OrderLineInput, OrderType } from '@vendure/common/lib/generated-types';
 import {
@@ -39,6 +40,7 @@ import {
 } from '../dto/marketplace-order.inputs';
 import { MarketplaceOrderStatusEvent } from '../events/marketplace-order-status.event';
 import {
+    marketplaceOrderUsesShipping,
     marketplaceOrderAvailableStatuses,
     marketplaceOrderPrintableDocuments,
     marketplaceOrderStatusLabel,
@@ -140,6 +142,53 @@ export class MarketplaceOrderService {
         private marketplaceChatService: MarketplaceChatService,
     ) {}
 
+    /** Public reference lookup exposes progress only; customer and receipt data remain private. */
+    async trackPublicOrder(ctx: RequestContext, rawCode: string) {
+        const code = String(rawCode ?? '').trim();
+        if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{7,63}$/.test(code) || !/[a-zA-Z]/.test(code)) {
+            throw new Error('Enter the order number shown on your checkout confirmation or email');
+        }
+        const order = await this.baseQuery(ctx)
+            .where('LOWER(order.code) = :code', { code: code.toLowerCase() })
+            .andWhere('orderChannels.id = :channelId', { channelId: ctx.channelId })
+            .andWhere('order.active = :active', { active: false })
+            .andWhere('order.orderPlacedAt IS NOT NULL')
+            .getOne();
+        if (!order) return null;
+        const sellerIds = order.sellerOrders?.map(item => item.id) ?? [];
+        const shipments = sellerIds.length
+            ? await this.baseQuery(ctx).where('order.id IN (:...ids)', { ids: sellerIds }).orderBy('order.id', 'ASC').getMany()
+            : [order];
+        const channelIds = [...new Set(shipments.flatMap(item => item.channels.map(channel => String(channel.id))))];
+        const vendors = channelIds.length ? await this.connection.getRepository(ctx, VendorProfile).find({ where: { channelId: In(channelIds) } }) : [];
+        const status = order.state === 'Cancelled' ? 'CANCELLED' : sellerIds.length ? this.aggregateStatus(shipments) : this.orderStatus(order);
+        const fulfillmentType = this.fulfillmentTypeForOrder(order);
+        const refunds = (order.payments ?? []).flatMap(payment => payment.refunds ?? []).filter(refund => refund.state !== 'Failed').reduce((total, refund) => total + refund.total, 0);
+        const paymentStatus = refunds > 0 ? refunds >= order.totalWithTax ? 'REFUNDED' : 'PARTIALLY_REFUNDED' : marketplaceOrderPaymentIsSettled(order) ? 'CONFIRMED' : 'AWAITING_CONFIRMATION';
+        const paymentLabels: Record<string, string> = { REFUNDED: 'Refunded', PARTIALLY_REFUNDED: 'Partially refunded', CONFIRMED: 'Payment confirmed', AWAITING_CONFIRMATION: 'Awaiting payment confirmation' };
+        const latestUpdate = (item: Order) => {
+            const value = (item.customFields as Record<string, unknown> | undefined)?.marketplaceStatusUpdatedAt;
+            const date = value ? new Date(String(value)) : item.updatedAt;
+            return date && Number.isFinite(date.getTime()) ? date : item.updatedAt;
+        };
+        const shipmentViews = shipments.map(item => {
+            const vendor = vendors.find(candidate => item.channels.some(channel => String(channel.id) === candidate.channelId));
+            const shipmentStatus = order.state === 'Cancelled' || item.state === 'Cancelled' ? 'CANCELLED' : this.orderStatus(item);
+            const type = this.fulfillmentTypeForOrder(item);
+            return {
+                vendorName: vendor?.shopName || 'The Makers Bazar', fulfillmentType: type, status: shipmentStatus,
+                ...(marketplaceOrderUsesShipping(type) ? readShipmentTracking(item.customFields as Record<string, unknown>) : {}),
+                statusLabel: marketplaceOrderStatusLabel(shipmentStatus, type), statusMessage: marketplaceOrderStatusMessage(shipmentStatus, type), updatedAt: latestUpdate(item),
+            };
+        });
+        return {
+            code: order.code, placedAt: order.orderPlacedAt, status, statusLabel: marketplaceOrderStatusLabel(status, fulfillmentType),
+            statusMessage: marketplaceOrderStatusMessage(status, fulfillmentType), paymentStatus, paymentLabel: paymentLabels[paymentStatus],
+            updatedAt: new Date(Math.max(latestUpdate(order).getTime(), ...shipmentViews.map(item => item.updatedAt.getTime()))),
+            shipments: shipmentViews,
+        };
+    }
+
     async listCustomerOrders(ctx: RequestContext, options?: MarketplaceListOptions) {
         if (ctx.activeUserId == null) throw new ForbiddenError();
         const orders = await this.baseQuery(ctx)
@@ -213,6 +262,16 @@ export class MarketplaceOrderService {
             .getOne();
         if (!order) throw new ForbiddenError();
 
+        if (input.trackingOnly) {
+            if (!marketplaceOrderUsesShipping(this.fulfillmentTypeForOrder(order))) throw new Error('Courier tracking applies to delivery orders only');
+            if (['CANCELLED', 'REJECTED', 'REFUNDED'].includes(this.orderStatus(order))) throw new Error('Courier details cannot be edited for this order');
+            if (input.status !== this.orderStatus(order)) throw new Error('Refresh the order before updating courier details');
+            const fields = order.customFields as Record<string, unknown>;
+            order.customFields = { ...fields, ...normalizeShipmentTracking(input, fields, true), marketplaceStatusUpdatedAt: new Date() } as typeof order.customFields;
+            await this.connection.getRepository(ctx, Order).save(order, { reload: false });
+            // Tracking corrections do not replay inventory, ledger or status transitions.
+            return (await this.mapOrders(ctx, [order]))[0];
+        }
         return this.transitionSellerStatusLocked(ctx, order, vendor, input, false);
     }
 
@@ -340,6 +399,8 @@ export class MarketplaceOrderService {
             throw new Error(`${marketplaceOrderStatusLabel(nextStatus, fulfillmentType)} is not available for this ${fulfillmentType.toLowerCase()} order`);
         }
 
+        const trackingFields = marketplaceOrderUsesShipping(fulfillmentType)
+            ? normalizeShipmentTracking(input, order.customFields as Record<string, unknown>) : {};
         const statusNote = this.cleanCustomerNote(input.statusNote);
         if (statusesRequiringReason.has(nextStatus) && !statusNote) {
             throw new Error(`Add a customer-facing reason before setting the order to ${marketplaceOrderStatusLabel(nextStatus, fulfillmentType).toLowerCase()}`);
@@ -381,9 +442,7 @@ export class MarketplaceOrderService {
         order.customFields = {
             ...customFields,
             marketplaceStatus: nextStatus,
-            marketplaceTrackingCode: input.trackingCode?.trim()
-                || String(customFields.marketplaceTrackingCode ?? '')
-                || undefined,
+            ...trackingFields,
             marketplaceStatusNote: statusNotesEnabled.has(nextStatus)
                 ? statusNote || String(customFields.marketplaceStatusNote ?? '') || undefined
                 : customFields.marketplaceStatusNote,
@@ -438,6 +497,9 @@ export class MarketplaceOrderService {
                     quantity: line.quantity,
                 })),
                 fulfillmentType === 'DIGITAL' && status === 'FULFILLED',
+                Boolean(((updated.aggregateOrder ?? updated).customFields as Record<string, unknown> | undefined)?.marketplaceGuestSessionId),
+                mappedOrder.courierName,
+                mappedOrder.trackingUrl,
             ));
         }
 
@@ -975,7 +1037,7 @@ export class MarketplaceOrderService {
                 currencyCode: String(order.currencyCode),
                 totalQuantity: order.lines.reduce((total, line) => total + line.quantity, 0),
                 shippingAddress: order.shippingAddress,
-                trackingCode: String(customFields.marketplaceTrackingCode ?? '') || undefined,
+                ...readShipmentTracking(customFields),
                 customerNote: this.customerNoteSummary(visibleCustomerNotes),
                 customerNotes: visibleCustomerNotes,
                 statusNote: this.statusNoteForOrder(order, vendorByChannel),
@@ -1106,7 +1168,7 @@ export class MarketplaceOrderService {
             return parsed.flatMap(item => {
                 const vendorId = String(item.vendorId ?? '').trim();
                 const vendorName = this.cleanCustomerNote(item.vendorName);
-                const note = this.cleanCustomerNote(item.note);
+                const note = String(item.note ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim().slice(0, 40000);
                 if (!vendorId || !vendorName || !note) return [];
                 return [{
                     vendorId,

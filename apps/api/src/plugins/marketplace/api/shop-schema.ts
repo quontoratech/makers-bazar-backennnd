@@ -51,6 +51,26 @@ export const shopApiExtensions = gql`
         profileData: JSON
     }
 
+    input SubmitMarketplaceVendorInterestInput {
+        fullName: String!
+        phoneNumber: String!
+        whatsappNumber: String
+        emailAddress: String!
+        brandName: String!
+        category: String!
+        businessAddress: String!
+        city: String!
+        websiteUrl: String
+        instagramUrl: String
+        description: String!
+        productNames: [String!]!
+        priceRange: String!
+        estimatedProductCount: Int!
+        businessType: String!
+        acceptedTerms: Boolean!
+        confirmedRawPhotos: Boolean!
+    }
+
     input CreateMarketplaceBookingInput {
         vendorProfileId: String!
         productVariantId: String!
@@ -151,6 +171,7 @@ export const shopApiExtensions = gql`
     input MarketplaceCartReservationItemInput {
         variantId: ID!
         quantity: Int!
+        personalization: String
     }
 
     type MarketplaceCartReservationResult {
@@ -162,6 +183,7 @@ export const shopApiExtensions = gql`
     }
 
     type MarketplacePreparedCartCheckout {
+        personalizationNotes: JSON
         orderId: ID!
         code: String!
         state: String!
@@ -226,6 +248,7 @@ export const shopApiExtensions = gql`
     }
 
     extend type Query {
+        marketplaceCheckoutPaymentOptions: [MarketplaceCheckoutPaymentOption!]!
         marketplaceVendor(slug: String!, location: MarketplaceDiscoveryLocationInput): MarketplaceVendorProfile
         marketplacePublicVendors(options: MarketplaceListOptions, location: MarketplaceDiscoveryLocationInput): MarketplaceVendorProfileList!
         marketplaceArticles: [MarketplaceArticle!]!
@@ -237,7 +260,11 @@ export const shopApiExtensions = gql`
         marketplaceReturnEligibility(sellerOrderId: ID!): MarketplaceReturnEligibility!
         marketplaceIdentity: MarketplaceIdentity
         trackMarketplaceRoleApplication(reference: String!, emailAddress: String!): MarketplaceRoleApplication
+        marketplaceTrackOrder(code: String!): MarketplacePublicOrderTracking
+        marketplaceDigitalHomepage: MarketplaceDigitalHomepage!
         marketplaceProductCategories: [MarketplaceProductCategoryDefinition!]!
+        marketplaceStorefrontProviders(pageKey: String!, location: MarketplaceDiscoveryLocationInput): [MarketplaceStorefrontProvider!]!
+        marketplaceStorefrontCategories(pageKey: String!): [MarketplaceStorefrontCategory!]!
         marketplaceCategoryTree: [MarketplaceCategory!]!
         marketplaceCategoryFormSchema(categoryId: ID!): MarketplaceResolvedFormSchema!
         marketplaceCatalogProducts(categoryCode: String, term: String, location: MarketplaceDiscoveryLocationInput, filter: MarketplaceCatalogProductFilterInput, sort: String): MarketplaceCatalogProductList!
@@ -279,6 +306,7 @@ export const shopApiExtensions = gql`
         resendMarketplaceCustomerOtp(emailAddress: String!): MarketplaceRegistrationChallenge!
         verifyMarketplaceCustomerOtp(input: VerifyMarketplaceCustomerOtpInput!): MarketplaceActionResult!
         submitMarketplaceRoleApplication(input: SubmitMarketplaceRoleApplicationInput!): MarketplaceRoleApplication!
+        submitMarketplaceVendorInterest(input: SubmitMarketplaceVendorInterestInput!, productImages: [Upload!]!): MarketplaceRoleApplication!
         createMarketplaceWishlist(input: CreateMarketplaceWishlistInput!): MarketplaceWishlist!
         updateMarketplaceWishlist(input: UpdateMarketplaceWishlistInput!): MarketplaceWishlist!
         deleteMarketplaceWishlist(id: ID!): MarketplaceActionResult!

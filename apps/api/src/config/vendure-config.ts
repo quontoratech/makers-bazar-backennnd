@@ -122,6 +122,7 @@ function createEmailPlugin() {
             applicationStatusUrl: `${webOrigin}/application-status`,
             loginUrl: `${webOrigin}/login`,
             ordersUrl: `${webOrigin}/dashboard/customer/orders`,
+            guestOrdersUrl: `${webOrigin}/track-order`,
             storefrontUrl: webOrigin,
         },
     };

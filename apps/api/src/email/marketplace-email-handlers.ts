@@ -158,6 +158,7 @@ export const marketplaceOrderConfirmationHandler = new EmailEventListener('order
     .setTemplateVars(event => ({
         order: event.order,
         confirmation: event.data.confirmation,
+        guestCheckout: Boolean((event.order.customFields as Record<string, unknown> | undefined)?.marketplaceGuestSessionId),
         fulfillmentType: event.data.fulfillmentType,
         shippingLines: event.data.shippingLines,
     }));
@@ -185,6 +186,7 @@ export const roleApplicationStatusHandler = new EmailEventListener('role-applica
         role: event.role,
         status: event.status,
         reviewNote: event.reviewNote,
+        responseWindow: event.role === 'VENDOR' && event.status === 'PENDING',
     }));
 
 export const roleApplicationApprovedHandler = new EmailEventListener('role-application-approved')
@@ -215,9 +217,12 @@ export const marketplaceOrderStatusHandler = new EmailEventListener('marketplace
         statusLabel: event.statusLabel,
         statusMessage: event.statusMessage,
         trackingCode: event.trackingCode,
+        courierName: event.courierName,
+        trackingUrl: event.trackingUrl,
         statusNote: event.statusNote,
         products: event.products,
         downloadReady: event.downloadReady,
+        guestCheckout: event.guestCheckout,
     }));
 
 export const marketplaceSubscriptionRenewalHandler = new EmailEventListener('marketplace-subscription-renewal')

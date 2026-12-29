@@ -60,6 +60,7 @@ export interface MarketplaceAvailabilitySessionInput {
 }
 
 export interface MarketplaceEventTicketTypeInput {
+    id?: string;
     name: string;
     price: number;
     quantity: number;
@@ -101,6 +102,8 @@ export interface CreateMarketplaceProductInput {
     tags?: string[];
     attributes?: Record<string, unknown>;
     stylingVideoUrl?: string;
+    sizeGuide?: unknown;
+    personalization?: unknown;
     deliveryInformation?: string;
     shippingProfileId?: string;
     returnPolicy?: string;

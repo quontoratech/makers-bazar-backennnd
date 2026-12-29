@@ -77,7 +77,7 @@ export class CloudinaryAssetStorageStrategy implements AssetStorageStrategy {
         }
         const publicId = this.publicIdFromUrl(identifier);
         if (publicId) {
-            await cloudinary.uploader.destroy(publicId, { resource_type: 'image', invalidate: true });
+            await cloudinary.uploader.destroy(publicId, { resource_type: identifier.includes('/video/upload/') ? 'video' : 'image', invalidate: true });
         }
     }
 
@@ -89,7 +89,7 @@ export class CloudinaryAssetStorageStrategy implements AssetStorageStrategy {
     private upload(fileName: string, write: (uploadStream: NodeJS.WritableStream) => void): Promise<string> {
         const options: UploadApiOptions = {
             public_id: this.publicId(fileName),
-            resource_type: 'image',
+            resource_type: /\.(mp4|webm|mov|m4v|mp3|wav)$/i.test(fileName) ? 'video' : 'image',
             overwrite: false,
             unique_filename: false,
             use_filename: false,
@@ -116,7 +116,7 @@ export class CloudinaryAssetStorageStrategy implements AssetStorageStrategy {
         const extension = fileName.match(/\.([^/.]+)$/)?.[1];
         return cloudinary.url(this.publicId(fileName), {
             secure: true,
-            resource_type: 'image',
+            resource_type: /\.(mp4|webm|mov|m4v|mp3|wav)$/i.test(fileName) ? 'video' : 'image',
             format: extension,
         });
     }
@@ -128,7 +128,7 @@ export class CloudinaryAssetStorageStrategy implements AssetStorageStrategy {
     private publicIdFromUrl(identifier: string) {
         try {
             const pathName = new URL(identifier).pathname;
-            const uploadPath = pathName.split('/image/upload/')[1];
+            const uploadPath = pathName.split(/\/(?:image|video)\/upload\//)[1];
             if (!uploadPath) return null;
             return decodeURIComponent(uploadPath.replace(/^v\d+\//, '')).replace(/\.[^/.]+$/, '');
         } catch {
